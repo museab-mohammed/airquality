@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Air Quality Predictor</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <!-- CSS -->
+    <link rel="stylesheet" href="style.css">
+    
+    <!-- React and ReactDOM (via CDN) -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    
+    <!-- Babel for in-browser JSX compilation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+const { useState, useEffect } = React;
+
+function App() {
+    const [apiKey, setApiKey] = useState(localStorage.getItem('waqi_api_key') || '5710c6639b8d407592c973c4bb895fe473cc75e4');
+    const [cityInput, setCityInput] = useState('');
+    const [aqiData, setAqiData] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+
+    // Save API key to local storage whenever it changes
+    useEffect(() => {
+        localStorage.setItem('waqi_api_key', apiKey);
+    }, [apiKey]);
+
+    const getAQIStatus = (aqi) => {
+        if (aqi <= 50) return { text: "Good", class: "status-good" };
+        if (aqi <= 100) return { text: "Moderate", class: "status-moderate" };
+        if (aqi <= 150) return { text: "Unhealthy for Sensitive Groups", class: "status-unhealthy" };
+        if (aqi <= 200) return { text: "Unhealthy", class: "status-unhealthy" };
+        if (aqi <= 300) return { text: "Very Unhealthy", class: "status-hazardous" };
+        return { text: "Hazardous", class: "status-hazardous" };
+    };
+
+    const processApiResponse = (data) => {
+        if (data.status === "error") {
+            if (data.data === "Invalid key") throw new Error("Invalid API Key. Please check your token.");
+            if (data.data === "Unknown station") throw new Error("Location not found. Try a different city.");
+            throw new Error(data.data || "Failed to fetch data.");
+        }
+        
+        setAqiData({
+            aqi: data.data.aqi,
+            city: data.data.city.name,
+            dominentpol: data.data.dominentpol,
+            time: data.data.time.s,
+            temp: data.data.iaqi.t ? data.data.iaqi.t.v : null
+        });
+    };
+
+    const fetchAQIByCity = async (e) => {
+        if (e) e.preventDefault();
+        if (!apiKey) return setError("Please enter your WAQI API Key first.");
+        if (!cityInput) return setError("Please enter a city name.");
+
+        setLoading(true);
+        setError(null);
+        setAqiData(null);
+
+        try {
+            const res = await fetch(`https://api.waqi.info/feed/${encodeURIComponent(cityInput)}/?token=${apiKey}`);
+            const data = await res.json();
+            processApiResponse(data);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const fetchAQIByLocation = () => {
+        if (!apiKey) return setError("Please enter your WAQI API Key first.");
+        
+        setLoading(true);
+        setError(null);
+        setAqiData(null);
+
+        if (!navigator.geolocation) {
+            setError("Geolocation is not supported by your browser.");
+            setLoading(false);
+            return;
+        }
+
+        navigator.geolocation.getCurrentPosition(async (position) => {
+            try {
+                const { latitude, longitude } = position.coords;
+                const res = await fetch(`https://api.waqi.info/feed/geo:${latitude};${longitude}/?token=${apiKey}`);
+                const data = await res.json();
+                processApiResponse(data);
+            } catch (err) {
+                setError(err.message);
+            } finally {
+                setLoading(false);
+            }
+        }, (err) => {
+            setError("Unable to retrieve your location. Please ensure location permissions are granted.");
+            setLoading(false);
+        });
+    };
+
+    return (
+        <div className="container">
+            <div className="header">
+                <h1>AirSense Live</h1>
+                <p>Real-Time Global Air Quality Dashboard</p>
+            </div>
+            
+            <div className="card">
+                {/* API Key Section */}
+                <div className="input-group" style={{ marginBottom: '2rem' }}>
+                    <label htmlFor="apiKey">WAQI API Token</label>
+                    <input
+                        type="password"
+                        id="apiKey"
+                        value={apiKey}
+                        onChange={(e) => setApiKey(e.target.value)}
+                        placeholder="Enter your api.waqi.info token"
+                        style={{ width: '100%' }}
+                    />
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+                        Don't have one? Get a free token at <a href="https://aqicn.org/data-platform/token/" target="_blank" style={{color: 'var(--primary)'}}>aqicn.org</a>
+                    </p>
+                </div>
+
+                <hr style={{ border: 'none', borderTop: '1px solid rgba(255,255,255,0.1)', marginBottom: '2rem' }} />
+
+                {/* Location Input Section */}
+                <form onSubmit={fetchAQIByCity} style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+                    <div className="input-group" style={{ flexGrow: 1 }}>
+                        <input
+                            type="text"
+                            value={cityInput}
+                            onChange={(e) => setCityInput(e.target.value)}
+                            placeholder="Enter city (e.g., London, Tokyo)"
+                            style={{ width: '100%' }}
+                        />
+                    </div>
+                    <button type="submit" className="btn-predict" style={{ marginTop: 0, padding: '0.75rem 1.5rem' }} disabled={loading}>
+                        Search
+                    </button>
+                </form>
+
+                <div style={{ textAlign: 'center', margin: '1.5rem 0' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem', fontWeight: 600 }}>OR</span>
+                </div>
+
+                <button 
+                    onClick={fetchAQIByLocation} 
+                    className="btn-predict" 
+                    style={{ width: '100%', marginTop: 0, background: 'rgba(255,255,255,0.1)' }} 
+                    disabled={loading}
+                >
+                    📍 Use My Current Location
+                </button>
+
+                {/* Status & Results */}
+                {loading && (
+                    <div style={{ marginTop: '2rem', textAlign: 'center' }}>
+                        <div className="loader"></div>
+                    </div>
+                )}
+
+                {error && <p style={{ color: 'var(--unhealthy)', marginTop: '2rem', textAlign: 'center' }}>{error}</p>}
+
+                {aqiData && !loading && (
+                    <div className="result-box">
+                        <p style={{ color: 'var(--text-muted)', marginBottom: '0.5rem' }}>{aqiData.city}</p>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Updated: {aqiData.time}</p>
+                        
+                        <div className={`result-value ${getAQIStatus(aqiData.aqi).class}`}>
+                            {aqiData.aqi}
+                        </div>
+                        <div className={`result-status ${getAQIStatus(aqiData.aqi).class}`}>
+                            {getAQIStatus(aqiData.aqi).text}
+                        </div>
+                        
+                        <div style={{ display: 'flex', justifyContent: 'space-around', marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                            <div>
+                                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>DOMINANT POLLUTANT</p>
+                                <p style={{ fontWeight: 600, fontSize: '1.2rem', textTransform: 'uppercase' }}>{aqiData.dominentpol || 'N/A'}</p>
+                            </div>
+                            {aqiData.temp !== null && (
+                                <div>
+                                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>TEMPERATURE</p>
+                                    <p style={{ fontWeight: 600, fontSize: '1.2rem' }}>{aqiData.temp}°C</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);
+    </script>
+</body>
+</html>
